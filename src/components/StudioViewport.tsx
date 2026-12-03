@@ -16,6 +16,8 @@ interface StudioViewportProps {
   modelReady: boolean;
   modelError: string | null;
   activeHands: DetectedHand[];
+  clonesActive: boolean;
+  characterActive: boolean;
   sandboxElement: Exclude<ElementType, ElementType.NONE>;
   config: PhysicsConfig;
   onStartCamera: () => void;
@@ -34,6 +36,8 @@ export function StudioViewport({
   modelReady,
   modelError,
   activeHands,
+  clonesActive,
+  characterActive,
   sandboxElement,
   config,
   onStartCamera,
@@ -167,7 +171,29 @@ export function StudioViewport({
             {/* Active Element Readout (Zero-Pill Unboxed Metadata) */}
             <div>
               {cameraActive ? (
-                activeHands.length > 0 && primaryDef ? (
+                characterActive ? (
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2 text-xs text-purple-300 font-mono tabular-nums">
+                      <span>Infinite Void · Face Tracked</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Character Mode</span>
+                    </div>
+                    <span className="font-display text-2xl font-semibold tracking-tight text-purple-300">
+                      Gojo Satoru
+                    </span>
+                  </div>
+                ) : clonesActive ? (
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2 text-xs text-slate-300 font-mono tabular-nums">
+                      <span>Cross Seal Jutsu</span>
+                      <span aria-hidden="true">·</span>
+                      <span>3 Clones Active</span>
+                    </div>
+                    <span className="font-display text-2xl font-semibold tracking-tight text-slate-50">
+                      Shadow Clone Jutsu
+                    </span>
+                  </div>
+                ) : activeHands.length > 0 && primaryDef ? (
                   <div className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-2 text-xs text-slate-300 font-mono tabular-nums">
                       <span>{activeHands.length === 2 ? 'Dual-Hand Tracking' : `${primaryHand.handedness} Hand`}</span>
@@ -201,7 +227,7 @@ export function StudioViewport({
                 ) : (
                   <div className="flex flex-col gap-0.5">
                     <span className="text-xs text-slate-400">
-                      Show an open palm, peace sign, or horns to camera
+                      Show an open palm, peace sign, horns, or cross seal
                     </span>
                     <span className="font-display text-lg font-medium text-slate-200">
                       Waiting for hand sign

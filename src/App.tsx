@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import {
+  FaceDetector,
+  FilesetResolver,
+  HandLandmarker,
+  ImageSegmenter,
+} from '@mediapipe/tasks-vision';
 import { ControlDeck } from './components/ControlDeck';
 import { GestureGuideSection } from './components/GestureGuideModal';
 import { SnapshotGallery } from './components/SnapshotGallery';
@@ -12,6 +17,8 @@ import {
   PhysicsConfig,
   SnapshotItem,
 } from './types/elements';
+import { CharacterRenderer, FaceAnchor } from './vfx/characterRenderer';
+import { CloneRenderer } from './vfx/cloneRenderer';
 import { ElementalEngine } from './vfx/elementalEngine';
 
 type ActiveTab = 'studio' | 'guide' | 'captures';
@@ -59,6 +66,8 @@ export default function App() {
   >(ElementType.FIRE);
   const [overrideElement, setOverrideElement] = useState<ElementType | null>(null);
   const [activeHands, setActiveHands] = useState<DetectedHand[]>([]);
+  const [clonesActive, setClonesActive] = useState(false);
+  const [characterActive, setCharacterActive] = useState(false);
   const [fps, setFps] = useState(60);
   const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
 
@@ -74,8 +83,18 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<HandLandmarker | null>(null);
+  const segmenterRef = useRef<ImageSegmenter | null>(null);
+  const faceDetectorRef = useRef<FaceDetector | null>(null);
+  const personMaskIndexRef = useRef(0);
   const trackerRef = useRef(new GestureTracker());
   const engineRef = useRef(new ElementalEngine());
+  const cloneRendererRef = useRef(new CloneRenderer());
+  const characterRendererRef = useRef(new CharacterRenderer());
+  const cloneUntilRef = useRef(0);
+  const characterUntilRef = useRef(0);
+  const dispelStreakRef = useRef(0);
+  const charDispelStreakRef = useRef(0);
+  const faceAnchorRef = useRef<FaceAnchor | null>(null);
 
   // Mutable refs for animation loop without re-binding RAF
   const configRef = useRef(config);
@@ -136,6 +155,51 @@ export default function App() {
         } else {
           landmarker.close();
         }
+
+        // Load Selfie Segmenter asynchronously for real-person Shadow Clone Jutsu
+        try {
+          const segmenter = await ImageSegmenter.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: '/mediapipe/selfie_segmenter.tflite',
+              delegate: 'CPU',
+            },
+            runningMode: 'VIDEO',
+            outputConfidenceMasks: true,
+            outputCategoryMask: false,
+          });
+          if (!cancelled) {
+            const labels = segmenter.getLabels();
+            const personIdx = labels.findIndex((l) =>
+              l.toLowerCase().includes('person')
+            );
+            personMaskIndexRef.current =
+              personIdx >= 0 ? personIdx : Math.max(0, labels.length - 1);
+            segmenterRef.current = segmenter;
+          } else {
+            segmenter.close();
+          }
+        } catch {
+          // Vignette fallback remains active if segmenter fails to initialize
+        }
+
+        // Load BlazeFace FaceDetector for live Character Transform head/eye tracking
+        try {
+          const faceDetector = await FaceDetector.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: '/mediapipe/blaze_face_short_range.tflite',
+              delegate: 'CPU',
+            },
+            runningMode: 'VIDEO',
+            minDetectionConfidence: 0.5,
+          });
+          if (!cancelled) {
+            faceDetectorRef.current = faceDetector;
+          } else {
+            faceDetector.close();
+          }
+        } catch {
+          // Graceful center fallback if face detector fails
+        }
       } catch (err) {
         if (!cancelled) {
           setModelError(
@@ -155,6 +219,14 @@ export default function App() {
         landmarkerRef.current.close();
         landmarkerRef.current = null;
       }
+      if (segmenterRef.current) {
+        segmenterRef.current.close();
+        segmenterRef.current = null;
+      }
+      if (faceDetectorRef.current) {
+        faceDetectorRef.current.close();
+        faceDetectorRef.current = null;
+      }
     };
   }, []);
 
@@ -169,6 +241,13 @@ export default function App() {
       videoRef.current.srcObject = null;
     }
     trackerRef.current.reset();
+    cloneRendererRef.current.clear();
+    characterRendererRef.current.clear();
+    cloneUntilRef.current = 0;
+    characterUntilRef.current = 0;
+    faceAnchorRef.current = null;
+    setClonesActive(false);
+    setCharacterActive(false);
     setCameraActive(false);
     setActiveHands([]);
   }, []);
@@ -263,10 +342,12 @@ export default function App() {
 
       let handsForFrame: DetectedHand[] = [];
       const curConfig = configRef.current;
+      let isNewVideoFrame = false;
 
       if (cameraActiveRef.current && video && video.readyState >= 2) {
         if (landmarkerRef.current && video.currentTime !== lastVideoTime) {
           lastVideoTime = video.currentTime;
+          isNewVideoFrame = true;
           const result = landmarkerRef.current.detectForVideo(video, now);
 
           const rawHands = (result.landmarks ?? []) as LandmarkPoint[][];
@@ -321,6 +402,71 @@ export default function App() {
             };
           });
 
+          // Activate 6.5s Shadow Clone duration when Cross Seal is detected
+          const hasCloneSeal = handsForFrame.some(
+            (h) => h.element === ElementType.CLONE
+          );
+          if (hasCloneSeal || overrideElementRef.current === ElementType.CLONE) {
+            cloneUntilRef.current = now + 6500;
+            dispelStreakRef.current = 0;
+          } else if (now < cloneUntilRef.current && handsForFrame.length > 0) {
+            // Allow deliberate other element signs (Fire/Water/Lightning/Wind/Earth) to dispel clones
+            const deliberateOther = handsForFrame.some(
+              (h) =>
+                h.element !== ElementType.NONE &&
+                h.element !== ElementType.CLONE &&
+                h.confidence >= 0.88
+            );
+            if (deliberateOther) {
+              dispelStreakRef.current++;
+              if (dispelStreakRef.current >= 5) {
+                cloneUntilRef.current = 0;
+                cloneRendererRef.current.triggerSmokeBurst(
+                  canvas.width,
+                  canvas.height
+                );
+                dispelStreakRef.current = 0;
+              }
+            } else {
+              dispelStreakRef.current = 0;
+            }
+          }
+
+          // Activate 15s Character Transform when Palms-to-Expand is detected
+          const hasCharTransform = handsForFrame.some(
+            (h) => h.element === ElementType.CHARACTER
+          );
+          if (
+            hasCharTransform ||
+            overrideElementRef.current === ElementType.CHARACTER
+          ) {
+            characterUntilRef.current = now + 15000;
+            cloneUntilRef.current = 0;
+            charDispelStreakRef.current = 0;
+            if (hasCharTransform) {
+              characterRendererRef.current.triggerExpansionBurst(
+                canvas.width,
+                canvas.height
+              );
+            }
+          } else if (now < characterUntilRef.current && handsForFrame.length > 0) {
+            const deliberateOther = handsForFrame.some(
+              (h) =>
+                h.element !== ElementType.NONE &&
+                h.element !== ElementType.CHARACTER &&
+                h.confidence >= 0.9
+            );
+            if (deliberateOther) {
+              charDispelStreakRef.current++;
+              if (charDispelStreakRef.current >= 6) {
+                characterUntilRef.current = 0;
+                charDispelStreakRef.current = 0;
+              }
+            } else {
+              charDispelStreakRef.current = 0;
+            }
+          }
+
           if (now - lastUiSync > 90) {
             lastUiSync = now;
             setActiveHands(handsForFrame);
@@ -366,6 +512,142 @@ export default function App() {
         ];
       }
 
+      const isCharActiveNow = cameraActiveRef.current
+        ? now < characterUntilRef.current ||
+          overrideElementRef.current === ElementType.CHARACTER
+        : sandboxElementRef.current === ElementType.CHARACTER;
+
+      const isCloneActiveNow =
+        !isCharActiveNow &&
+        (cameraActiveRef.current
+          ? now < cloneUntilRef.current ||
+            overrideElementRef.current === ElementType.CLONE
+          : sandboxElementRef.current === ElementType.CLONE);
+
+      if (
+        now - lastUiSync > 90 ||
+        isCloneActiveNow !== clonesActiveRef.current ||
+        isCharActiveNow !== characterActiveRef.current
+      ) {
+        clonesActiveRef.current = isCloneActiveNow;
+        characterActiveRef.current = isCharActiveNow;
+        setClonesActive(isCloneActiveNow);
+        setCharacterActive(isCharActiveNow);
+      }
+
+      if (
+        isCloneActiveNow &&
+        cameraActiveRef.current &&
+        isNewVideoFrame &&
+        video
+      ) {
+        cloneRendererRef.current.updateMaskFromVideo(
+          segmenterRef.current,
+          video,
+          now,
+          canvas.width,
+          canvas.height,
+          curConfig.mirrorVideo,
+          personMaskIndexRef.current
+        );
+      }
+
+      // Track live face position & roll tilt when transformed into Gojo
+      if (
+        isCharActiveNow &&
+        cameraActiveRef.current &&
+        isNewVideoFrame &&
+        video &&
+        faceDetectorRef.current
+      ) {
+        const faceRes = faceDetectorRef.current.detectForVideo(video, now);
+        const det = faceRes.detections?.[0];
+        if (det && det.keypoints && det.keypoints.length >= 2) {
+          const kp0 = det.keypoints[0];
+          const kp1 = det.keypoints[1];
+          const rawX0 = curConfig.mirrorVideo ? 1 - kp0.x : kp0.x;
+          const rawX1 = curConfig.mirrorVideo ? 1 - kp1.x : kp1.x;
+          const mapped0 = mapCoverCoordinates(
+            rawX0,
+            kp0.y,
+            video.videoWidth,
+            video.videoHeight,
+            canvas.width,
+            canvas.height
+          );
+          const mapped1 = mapCoverCoordinates(
+            rawX1,
+            kp1.y,
+            video.videoWidth,
+            video.videoHeight,
+            canvas.width,
+            canvas.height
+          );
+          const leftEye = mapped0.x < mapped1.x ? mapped0 : mapped1;
+          const rightEye = mapped0.x < mapped1.x ? mapped1 : mapped0;
+          const eyeMidX = (leftEye.x + rightEye.x) * 0.5;
+          const eyeMidY = (leftEye.y + rightEye.y) * 0.5;
+          const rollAngle = Math.atan2(
+            rightEye.y - leftEye.y,
+            rightEye.x - leftEye.x
+          );
+          const boxW = det.boundingBox
+            ? det.boundingBox.width / Math.max(video.videoWidth, 1)
+            : Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y) * 2.4;
+
+          faceAnchorRef.current = {
+            eyeMidX,
+            eyeMidY,
+            faceWidthNorm: Math.max(0.14, Math.min(boxW, 0.6)),
+            rollAngle,
+          };
+        }
+      } else if (!cameraActiveRef.current && isCharActiveNow) {
+        faceAnchorRef.current = {
+          eyeMidX: 0.5,
+          eyeMidY: 0.45,
+          faceWidthNorm: 0.24,
+          rollAngle: 0,
+        };
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const sealCenter =
+        handsForFrame.length >= 2
+          ? {
+              x:
+                (handsForFrame[0].palmCenter.x +
+                  handsForFrame[1].palmCenter.x) *
+                0.5,
+              y:
+                (handsForFrame[0].palmCenter.y +
+                  handsForFrame[1].palmCenter.y) *
+                0.5,
+            }
+          : handsForFrame[0]?.palmCenter;
+
+      cloneRendererRef.current.renderClonesAndSmoke(
+        ctx,
+        canvas.width,
+        canvas.height,
+        dt,
+        isCloneActiveNow,
+        cameraActiveRef.current,
+        video,
+        curConfig.mirrorVideo,
+        sealCenter
+      );
+
+      characterRendererRef.current.renderCharacter(
+        ctx,
+        canvas.width,
+        canvas.height,
+        dt,
+        isCharActiveNow,
+        faceAnchorRef.current
+      );
+
       activeHandsRef.current = handsForFrame;
       engineRef.current.updateAndRender(
         ctx,
@@ -373,7 +655,8 @@ export default function App() {
         canvas.height,
         handsForFrame,
         curConfig,
-        dt
+        dt,
+        true
       );
     };
 
@@ -382,11 +665,26 @@ export default function App() {
   }, []);
 
   const activeHandsRef = useRef<DetectedHand[]>([]);
+  const clonesActiveRef = useRef(false);
+  const characterActiveRef = useRef(false);
 
   const handleSelectElement = (el: Exclude<ElementType, ElementType.NONE>) => {
     setSandboxElement(el);
     if (cameraActive) {
-      setOverrideElement((prev) => (prev === el ? null : el));
+      setOverrideElement((prev) => {
+        const next = prev === el ? null : el;
+        if (next === ElementType.CLONE) {
+          cloneUntilRef.current = performance.now() + 6500;
+          characterUntilRef.current = 0;
+        } else if (next === ElementType.CHARACTER) {
+          characterUntilRef.current = performance.now() + 15000;
+          cloneUntilRef.current = 0;
+        } else {
+          if (prev === ElementType.CLONE) cloneUntilRef.current = 0;
+          if (prev === ElementType.CHARACTER) characterUntilRef.current = 0;
+        }
+        return next;
+      });
     }
   };
 
@@ -559,12 +857,22 @@ export default function App() {
                 modelReady={modelReady}
                 modelError={modelError}
                 activeHands={activeHands}
+                clonesActive={clonesActive}
+                characterActive={characterActive}
                 sandboxElement={sandboxElement}
                 config={config}
                 onStartCamera={startCamera}
                 onStopCamera={stopCamera}
                 onCaptureSnapshot={handleCaptureSnapshot}
-                onResetParticles={() => engineRef.current.clear()}
+                onResetParticles={() => {
+                  engineRef.current.clear();
+                  cloneRendererRef.current.clear();
+                  characterRendererRef.current.clear();
+                  cloneUntilRef.current = 0;
+                  characterUntilRef.current = 0;
+                  setClonesActive(false);
+                  setCharacterActive(false);
+                }}
                 onPointerMoveSandbox={handlePointerMoveSandbox}
               />
             </div>
@@ -579,7 +887,11 @@ export default function App() {
                 fps={fps}
                 modelReady={modelReady}
                 onSelectElement={handleSelectElement}
-                onClearOverride={() => setOverrideElement(null)}
+                onClearOverride={() => {
+                  setOverrideElement(null);
+                  cloneUntilRef.current = 0;
+                  characterUntilRef.current = 0;
+                }}
                 onUpdateConfig={(partial) =>
                   setConfig((prev) => ({ ...prev, ...partial }))
                 }

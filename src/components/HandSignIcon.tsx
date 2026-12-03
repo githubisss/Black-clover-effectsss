@@ -112,5 +112,72 @@ export function HandSignIcon({
           />
         </svg>
       );
+
+    case ElementType.CLONE:
+      // Crossed vertical + horizontal index fingers seal (Shadow Clone)
+      return (
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 40 40"
+          fill="none"
+          aria-hidden="true"
+        >
+          {/* Vertical hand pointing up */}
+          <path
+            d="M18.5 25V8.5C18.5 7.4 19.4 6.5 20.5 6.5C21.6 6.5 22.5 7.4 22.5 8.5V25"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="15.5"
+            y="24.5"
+            width="10"
+            height="9"
+            rx="3.5"
+            stroke={color}
+            strokeWidth="1.9"
+          />
+          {/* Horizontal hand crossing in front */}
+          <path
+            d="M9 14.5H29.5C30.6 14.5 31.5 15.4 31.5 16.5C31.5 17.6 30.6 18.5 29.5 18.5H9"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="6.5"
+            y="12.5"
+            width="6.5"
+            height="8.5"
+            rx="2.5"
+            stroke={color}
+            strokeWidth="1.9"
+          />
+        </svg>
+      );
+
+    case ElementType.CHARACTER:
+      // Shaka Sign (Thumb + Pinky extended, Index + Middle + Ring curled)
+      return (
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 40 40"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M12.5 21.5L7.6 17.8C6.9 17.25 6.75 16.25 7.3 15.55C7.85 14.85 8.85 14.7 9.55 15.25L14 18.7C14 17.5 14.9 16.6 16 16.6C17.1 16.6 18 17.5 18 18.6V20.5M18 18.6C18 17.5 18.9 16.6 20 16.6C21.1 16.6 22 17.5 22 18.6V20.5M22 18.6C22 17.5 22.9 16.6 24 16.6C25.1 16.6 26 17.5 26 18.6V20.5M26 19.5L28.8 10.5C29.05 9.7 29.9 9.25 30.7 9.5C31.5 9.75 31.95 10.6 31.7 11.4L28.5 24.2C27.5 28.4 24.4 31.5 20.2 31.5H17.6C14.1 31.5 11.8 28.9 11.8 25.3V22.8C11.8 22.2 12.1 21.7 12.5 21.5Z"
+            stroke={color}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
   }
 }

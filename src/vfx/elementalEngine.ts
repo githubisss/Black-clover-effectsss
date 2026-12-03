@@ -58,12 +58,15 @@ export class ElementalEngine {
     height: number,
     hands: DetectedHand[],
     config: PhysicsConfig,
-    dtSeconds: number
+    dtSeconds: number,
+    skipClear = false
   ): void {
     const dt = Math.min(dtSeconds, 0.05);
     this.time += dt;
 
-    ctx.clearRect(0, 0, width, height);
+    if (!skipClear) {
+      ctx.clearRect(0, 0, width, height);
+    }
 
     const activeIndices = new Set<number>();
 
@@ -492,6 +495,54 @@ export class ElementalEngine {
             element: ElementType.EARTH,
             kind: 'ripple',
             angle: 0,
+            spin: 0,
+            hueShift: Math.random(),
+          });
+        }
+        break;
+      }
+
+      case ElementType.CLONE: {
+        // Subtle silver-cyan chakra motes orbiting the crossed hand seal
+        const sparkCount = Math.max(2, Math.round(4 * countScale));
+        for (let i = 0; i < sparkCount; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 60 + Math.random() * 140;
+          this.particles.push({
+            x: px + (Math.random() - 0.5) * 35,
+            y: py + (Math.random() - 0.5) * 35,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 40,
+            size: 2 + Math.random() * 3,
+            life: 0,
+            maxLife: 0.32 + Math.random() * 0.25,
+            element: ElementType.CLONE,
+            kind: 'spark',
+            angle: ang,
+            spin: 0,
+            hueShift: Math.random(),
+          });
+        }
+        break;
+      }
+
+      case ElementType.CHARACTER: {
+        // Limitless violet/cyan sparks orbiting hands
+        const sparkCount = Math.max(3, Math.round(6 * countScale));
+        for (let i = 0; i < sparkCount; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 90 + Math.random() * 210;
+          this.particles.push({
+            x: px + (Math.random() - 0.5) * 45,
+            y: py + (Math.random() - 0.5) * 45,
+            vx: Math.cos(ang) * spd + vxHand * 0.25,
+            vy: Math.sin(ang) * spd - 60 + vyHand * 0.25,
+            size: 2.5 + Math.random() * 3.5,
+            life: 0,
+            maxLife: 0.35 + Math.random() * 0.3,
+            element: ElementType.CHARACTER,
+            kind: 'spark',
+            angle: ang,
             spin: 0,
             hueShift: Math.random(),
           });

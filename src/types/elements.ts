@@ -5,6 +5,8 @@ export enum ElementType {
   LIGHTNING = 'lightning',
   WIND = 'wind',
   EARTH = 'earth',
+  CLONE = 'clone',
+  CHARACTER = 'character',
 }
 
 export interface LandmarkPoint {
@@ -35,9 +37,9 @@ export interface DetectedHand {
 }
 
 export interface PhysicsConfig {
-  intensity: number; // 0.3 to 1.6
-  turbulence: number; // 0.1 to 1.5
-  trailPersistence: number; // 0.2 to 0.95
+  intensity: number; // 0.4 to 2.0
+  turbulence: number; // 0.2 to 1.8
+  trailPersistence: number; // 0.25 to 0.95
   showSkeleton: boolean;
   mirrorVideo: boolean;
 }
@@ -114,6 +116,26 @@ export const ELEMENT_DEFINITIONS: Record<
     glowHex: '#FBBF24',
     secondaryHex: '#FEF3C7',
   },
+  [ElementType.CLONE]: {
+    id: ElementType.CLONE,
+    label: 'Shadow Clone',
+    signName: 'Cross Seal (☝️+☝️)',
+    signSummary: '1 vertical + 1 horizontal index close',
+    poseInstructions: 'Hold one hand pointing vertically (☝️) and the other hand pointing horizontally close together in a cross seal to summon three live clones of yourself.',
+    accentHex: '#94A3B8',
+    glowHex: '#F1F5F9',
+    secondaryHex: '#E2E8F0',
+  },
+  [ElementType.CHARACTER]: {
+    id: ElementType.CHARACTER,
+    label: 'Gojo Transform',
+    signName: 'Shaka Sign (🤙)',
+    signSummary: 'Thumb & pinky out, middle 3 curled',
+    poseInstructions: 'Extend your thumb and pinky outward while curling your index, middle, and ring fingers (🤙) to unleash Infinite Void and transform into Gojo Satoru.',
+    accentHex: '#8B5CF6',
+    glowHex: '#C084FC',
+    secondaryHex: '#38BDF8',
+  },
 };
 
 export const ELEMENT_ORDER: Exclude<ElementType, ElementType.NONE>[] = [
@@ -122,4 +144,6 @@ export const ELEMENT_ORDER: Exclude<ElementType, ElementType.NONE>[] = [
   ElementType.LIGHTNING,
   ElementType.WIND,
   ElementType.EARTH,
+  ElementType.CLONE,
+  ElementType.CHARACTER,
 ];

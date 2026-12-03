@@ -116,7 +116,17 @@ export function classifyRawHandSign(landmarks: LandmarkPoint[]): RawClassificati
     };
   }
 
-  // 5. Earth: Closed Fist (all 4 main fingers curled)
+  // 5. Gojo Transform: Shaka Sign (Thumb + Pinky extended, Index + Middle + Ring curled)
+  if (!f.index && !f.middle && !f.ring && f.pinky) {
+    return {
+      element: ElementType.CHARACTER,
+      gestureName: f.thumb ? 'Shaka Sign' : 'Pinky Seal',
+      confidence: f.thumb ? 0.98 : 0.91,
+      fingerStates: f,
+    };
+  }
+
+  // 6. Earth: Closed Fist (all 4 main fingers curled)
   if (extendedFourCount === 0 && !f.thumb) {
     return {
       element: ElementType.EARTH,
@@ -160,6 +170,45 @@ interface HandMemory {
   prevPalm: { x: number; y: number } | null;
 }
 
+function getIndexDirection(landmarks: LandmarkPoint[]): {
+  dx: number;
+  dy: number;
+  isVertical: boolean;
+  isHorizontal: boolean;
+} {
+  const dx = landmarks[8].x - landmarks[5].x;
+  const dy = landmarks[8].y - landmarks[5].y;
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+  return {
+    dx,
+    dy,
+    isVertical: absY > absX * 1.15,
+    isHorizontal: absX > absY * 1.15,
+  };
+}
+
+function isSealFingerPose(hand: DetectedHand): boolean {
+  const f = hand.fingerStates;
+  if (!f.index || f.ring || f.pinky) return false;
+  if (!f.middle) return true;
+  // Also allow tight two-finger seal if middle is close to index
+  const palmScale = Math.max(dist2D(hand.landmarks[0], hand.landmarks[9]), 0.02);
+  return dist2D(hand.landmarks[8], hand.landmarks[12]) < palmScale * 0.65;
+}
+
+function areHandsClose(a: DetectedHand, b: DetectedHand): boolean {
+  const ptsA = [a.palmCenter, a.landmarks[6], a.landmarks[8]];
+  const ptsB = [b.palmCenter, b.landmarks[6], b.landmarks[8]];
+  for (const pa of ptsA) {
+    for (const pb of ptsB) {
+      const d = Math.hypot(pa.x - pb.x, pa.y - pb.y);
+      if (d < 0.28) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Stateful temporal smoother that removes single-frame classification jitter
  * and computes per-hand 2D screen velocity for reactive fluid/ember trails.
@@ -167,9 +216,11 @@ interface HandMemory {
 export class GestureTracker {
   private memories = new Map<number, HandMemory>();
   private readonly windowSize = 6;
+  private cloneSealStreak = 0;
 
   public reset(): void {
     this.memories.clear();
+    this.cloneSealStreak = 0;
   }
 
   public processHands(
@@ -279,6 +330,39 @@ export class GestureTracker {
       if (!activeIndices.has(key)) {
         this.memories.delete(key);
       }
+    }
+
+    // Detect Two-Hand Cross Seal (1 vertical ☝️ + 1 horizontal ☝️ close together)
+    if (!overrideElement && results.length === 2) {
+      const h0 = results[0];
+      const h1 = results[1];
+      const bothSealPose = isSealFingerPose(h0) && isSealFingerPose(h1);
+
+      if (bothSealPose && areHandsClose(h0, h1)) {
+        const d0 = getIndexDirection(h0.landmarks);
+        const d1 = getIndexDirection(h1.landmarks);
+        const crossAligned =
+          (d0.isVertical && d1.isHorizontal) ||
+          (d0.isHorizontal && d1.isVertical);
+
+        if (crossAligned) {
+          this.cloneSealStreak++;
+        } else {
+          this.cloneSealStreak = Math.max(0, this.cloneSealStreak - 1);
+        }
+      } else {
+        this.cloneSealStreak = Math.max(0, this.cloneSealStreak - 1);
+      }
+
+      if (this.cloneSealStreak >= 2) {
+        for (const h of results) {
+          h.element = ElementType.CLONE;
+          h.gestureName = 'Shadow Clone Seal';
+          h.confidence = 0.98;
+        }
+      }
+    } else {
+      this.cloneSealStreak = 0;
     }
 
     return results;

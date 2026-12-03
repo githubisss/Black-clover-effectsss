@@ -1,0 +1,6 @@
+{
+  "name": "Kinesis Studio",
+  "description": "Real-time computer vision hand gesture studio that summons interactive Fire, Water, Lightning, Wind, and Earth effects.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
